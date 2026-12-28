@@ -2,14 +2,20 @@
 
     python -m modeleval.compare results/runs/<run>              # the models within one run
     python -m modeleval.compare results/runs/<A> results/runs/<B>    # the same model(s) in two runs, A = baseline
+    python -m modeleval.compare --together results/runs/<gsm8k> results/runs/<mmlu_pro> ...   # one report, several benchmarks
 
 The first model in the suite (or run A) is the baseline; a positive difference means the other one
-scored higher. Prints a report and saves it as comparison.json in the (second) run folder.
+scored higher. Prints a report and saves it as comparison.json in the (second) run folder, or under
+results/comparisons/ with --together.
+
+Every verdict uses Holm-adjusted p-values: the more tests in the report, the stronger the evidence
+each one needs. Tests in other reports aren't counted, so judge all your benchmarks with --together.
 Reads logs only: no API calls, no cost.
 """
 
 import argparse
 import sys
+from datetime import datetime
 
 from modeleval import rundir
 from modeleval.analysis import stats
@@ -51,15 +57,33 @@ def compare_pair(a: ModelResult, b: ModelResult, name_a: str, name_b: str) -> di
     once = all(len(r.scores[q]) == 1 and r.scores[q][0] in (0, 1) for r in (a, b) for q in shared)
     only_a, only_b = sum(x > y for x, y in zip(va, vb)), sum(y > x for x, y in zip(va, vb))
     low, high = stats.paired_bootstrap(va, vb)
-    p = stats.mcnemar(only_a, only_b) if once else None       # McNemar needs one right/wrong answer per question
-    real = p < ALPHA if once else (low > 0 or high < 0)
+    # McNemar needs one right/wrong answer per question; with repeats, the sign-flip test does the same job
+    p = stats.mcnemar(only_a, only_b) if once else stats.sign_flip([y - x for x, y in zip(va, vb)])
     dropped = len(set(a.scores) | set(b.scores)) - n
     diff = (sum(vb) - sum(va)) / n
     return {"benchmark": a.benchmark, "baseline": name_a, "candidate": name_b, "questions": n,
             "unpaired_questions": dropped, "difference": diff, "interval": (low, high),
-            "baseline_better": only_a, "candidate_better": only_b, "mcnemar_p": p,
-            "decided_by": "mcnemar" if once else "bootstrap interval", "significant": bool(real),
+            "baseline_better": only_a, "candidate_better": only_b, "p": p,
+            "test": "McNemar exact" if once else "Sign-flip test", "rescored_from": None,
+            "tests": 1, "p_adjusted": p, "significant": p < ALPHA,      # adjust_for_tests() updates these three
             "few_disagreements": only_a + only_b < FEW_DISAGREEMENTS}
+
+
+def rescored_pair(a: ModelResult, b: ModelResult, name_a: str, name_b: str, bench: str) -> dict:
+    return {**compare_pair(a, b, name_a, name_b), "rescored_from": bench}
+
+
+def adjust_for_tests(pairs: list[dict]) -> None:
+    """Holm across every test in the report. A corrected score (gsm8k_fixed) is the same test scored
+    again, not an extra one, so it is adjusted by putting it in the place of its standard score."""
+    family = [p for p in pairs if not p["rescored_from"]]
+    for i, p in enumerate(family):
+        same = (p["benchmark"], p["baseline"], p["candidate"])
+        rescored = [q for q in pairs if (q["rescored_from"], q["baseline"], q["candidate"]) == same]
+        for q in [p, *rescored]:
+            q["tests"] = len(family)
+            q["p_adjusted"] = stats.holm([q["p"] if j == i else other["p"] for j, other in enumerate(family)])[i]
+            q["significant"] = q["p_adjusted"] < ALPHA
 
 
 def setup_differences(a: Run, b: Run, bench: str, model: str) -> list[str]:
@@ -84,7 +108,7 @@ def compare(run_a: Run, run_b: Run | None = None) -> dict:
                 if a and b:
                     pairs.append(compare_pair(a, b, base, other))
                     if bench in CORRECTIONS:
-                        pairs.append(compare_pair(run_a.corrected[bench, base], run_a.corrected[bench, other], base, other))
+                        pairs.append(rescored_pair(run_a.corrected[bench, base], run_a.corrected[bench, other], base, other, bench))
                 else:
                     notes.append(f"{bench}: no log for {other if a else base}, so {base} and {other} weren't compared")
     else:
@@ -97,7 +121,7 @@ def compare(run_a: Run, run_b: Run | None = None) -> dict:
             changes = setup_differences(run_a, run_b, bench, model)
             pairs.append(compare_pair(run_a.results[key], run_b.results[key], f"{model} (A)", f"{model} (B)"))
             if bench in CORRECTIONS:
-                pairs.append(compare_pair(run_a.corrected[key], run_b.corrected[key], f"{model} (A)", f"{model} (B)"))
+                pairs.append(rescored_pair(run_a.corrected[key], run_b.corrected[key], f"{model} (A)", f"{model} (B)", bench))
             notes.append(f"{bench}, {model}: " + ("same setup in both runs, so any difference is run-to-run variation"
                                                   if not changes else "setup changed, " + "; ".join(changes)))
     results = [dict(describe_result(r), run=str(run.path)) for run in runs
@@ -116,8 +140,26 @@ def compare(run_a: Run, run_b: Run | None = None) -> dict:
             notes.append(f"{r['benchmark']}, {r['model']}: the run ended with status '{r['status']}', so it is incomplete")
         if r["errors"]:
             notes.append(f"{r['benchmark']}, {r['model']}: {r['errors']} answers errored and are left out, not counted as wrong")
-    return {"confidence": stats.CONFIDENCE, "resamples": stats.RESAMPLES, "seed": stats.SEED,
+    adjust_for_tests(pairs)
+    return {"kind": "one run" if run_b is None else "two runs", "confidence": stats.CONFIDENCE, "resamples": stats.RESAMPLES, "seed": stats.SEED,
             "runs": [str(r.path) for r in runs], "results": results, "comparisons": pairs, "notes": notes}
+
+
+def compare_together(runs: list[Run]) -> dict:
+    """Several one-run comparisons as one report, with Holm across all of them."""
+    parts = [compare(r) for r in runs]
+    pairs = [p for part in parts for p in part["comparisons"]]
+    seen = set()
+    for p in pairs:
+        key = (p["benchmark"], p["baseline"], p["candidate"])
+        if key in seen:
+            raise AnalysisError(f"{p['benchmark']} is in more than one of these runs. Pass one run per benchmark, "
+                                "chosen before looking at the results")
+        seen.add(key)
+    adjust_for_tests(pairs)
+    return {**parts[0], "kind": "together", "runs": [r for part in parts for r in part["runs"]],
+            "results": [r for part in parts for r in part["results"]], "comparisons": pairs,
+            "notes": [n for part in parts for n in part["notes"]]}
 
 
 def _usd(x: float | None) -> str:
@@ -132,11 +174,14 @@ def verdict(p: dict) -> str:
     if p["significant"]:
         better = p["candidate"] if p["difference"] > 0 else p["baseline"]
         return f"Statistically real: {better} is better on this benchmark."
+    if p["p"] < ALPHA:
+        return (f"Not shown to be real: it would pass as a single test, but not as one of {p['tests']}, "
+                "where a lucky result is more likely.")
     return "Not shown to be real: a gap like this could be chance. That doesn't prove the two are equal."
 
 
 def report(c: dict) -> str:
-    two_runs = len(c["runs"]) == 2
+    two_runs = c["kind"] == "two runs"
     lines = []
     if two_runs:
         lines += [f"A (baseline): {c['runs'][0]}", f"B:            {c['runs'][1]}", ""]
@@ -154,14 +199,16 @@ def report(c: dict) -> str:
                   f"  Difference: {_points(p['difference'])} points (95% interval {_points(low)} to {_points(high)})",
                   f"  Better on: {p['candidate']} {p['candidate_better']} questions, {p['baseline']} {p['baseline_better']}; "
                   f"level on {p['questions'] - p['candidate_better'] - p['baseline_better']}"]
-        if p["mcnemar_p"] is not None:
-            lines.append(f"  McNemar exact p = {p['mcnemar_p']:.3g}")
+        adjusted = f"; adjusted for {p['tests']} tests (Holm): {p['p_adjusted']:.3g}" if p["tests"] > 1 else ""
+        lines.append(f"  {p['test']} p = {p['p']:.3g}{adjusted}")
         lines.append(f"  {verdict(p)}")
         if p["few_disagreements"]:
             lines.append(f"  Caution: they differ on only {p['candidate_better'] + p['baseline_better']} questions, "
                          "so the interval for the difference is unreliable. Run more questions.")
         if p["unpaired_questions"]:
             lines.append(f"  {p['unpaired_questions']} questions without an answer from both were left out.")
+    if c["kind"] == "one run" and sum(not p["rescored_from"] for p in c["comparisons"]) == 1:
+        lines += ["", "This verdict counts one test. If you tested other benchmarks too, judge them in one report with --together."]
     if not c["comparisons"] and not c["notes"]:
         lines += ["", "Only one model in this run, so there's nothing to compare."]
     if c["notes"]:
@@ -172,18 +219,25 @@ def report(c: dict) -> str:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m modeleval.compare", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run", help="run folder, e.g. results/runs/2026-12-24_101503_smoke")
-    parser.add_argument("other", nargs="?", help="a second run folder: compare it with the first (the baseline)")
+    parser.add_argument("runs", nargs="+", metavar="run",
+                        help="one run folder, or two to compare the second with the first (the baseline)")
+    parser.add_argument("--together", action="store_true",
+                        help="report on several runs of different benchmarks at once, with Holm across all of them")
     args = parser.parse_args(argv)
+    if len(args.runs) > 2 and not args.together:
+        parser.error("more than two runs: add --together to report on them all at once")
     try:
-        a = load_run(args.run)
-        b = load_run(args.other) if args.other else None
-        result = compare(a, b)
+        runs = [load_run(r) for r in args.runs]
+        result = compare_together(runs) if args.together else compare(*runs)
     except AnalysisError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 2
     print(report(result))
-    target = (b or a).path / (f"comparison_vs_{a.path.name}.json" if b else "comparison.json")
+    if args.together:
+        rundir.COMPARISONS_DIR.mkdir(parents=True, exist_ok=True)
+        target = rundir.COMPARISONS_DIR / f"{datetime.now():%Y-%m-%d_%H%M%S}.json"
+    else:
+        target = runs[-1].path / (f"comparison_vs_{runs[0].path.name}.json" if len(runs) == 2 else "comparison.json")
     rundir.write_json(target, result)
     print(f"\nSaved: {target}")
     return 0

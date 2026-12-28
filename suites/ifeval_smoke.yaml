@@ -1,0 +1,11 @@
+# Small IFEval run: does the model follow instructions like "no commas" or "at least 300 words"?
+# Run:      python -m modeleval.run suites/ifeval_smoke.yaml
+# All 541:  python -m modeleval.run suites/ifeval_smoke.yaml -p limit=null
+name: ifeval_smoke
+description: 50 IFEval prompts, to size the full run
+models: [haiku, sonnet]
+defaults:
+  limit: 50
+  sample_seed: 42
+benchmarks:
+  ifeval: {}

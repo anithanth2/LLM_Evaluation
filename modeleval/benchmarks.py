@@ -17,6 +17,9 @@ class Benchmark:
     est_input_tokens: int = 200            # rough tokens per question, only for --dry-run estimates
     est_output_tokens: int = 300
     note: str = ""
+    metric: str = "accuracy"               # Inspect's metric to show as the accuracy
+    score_key: str | None = None           # when a score is a dict of several values: the one that means right/wrong
+    prepare: str | None = None             # "module:function" to call before a run; raises SettingsError if not ready
 
 
 BENCHMARKS: dict[str, Benchmark] = {
@@ -39,6 +42,16 @@ BENCHMARKS: dict[str, Benchmark] = {
         est_output_tokens=700,
         note="University-level multiple choice in 14 subjects, up to 10 options; the letter must match",
     ),
+    "ifeval": Benchmark(
+        name="ifeval",
+        task="inspect_evals/ifeval",
+        est_input_tokens=75,
+        est_output_tokens=1350,            # measured on 50 prompts; includes the models' thinking
+        note="Prompts with 1-3 checkable instructions; right only if every one is followed exactly",
+        metric="prompt_strict_acc",
+        score_key="prompt_level_strict",
+        prepare="modeleval.tasks.ifeval_setup:prepare",
+    ),
     "selftest": Benchmark(
         name="selftest",
         task="modeleval.tasks.selftest:selftest",
@@ -49,9 +62,18 @@ BENCHMARKS: dict[str, Benchmark] = {
 }
 
 
+def _load(path: str):
+    module, function = path.split(":", 1)
+    return getattr(importlib.import_module(module), function)
+
+
+def prepare(benchmark: Benchmark) -> None:
+    if benchmark.prepare:
+        _load(benchmark.prepare)()
+
+
 def load_task(benchmark: Benchmark):
     """What to hand Inspect: a registry name as is, or our own task function for "module:function"."""
     if ":" in benchmark.task:
-        module, function = benchmark.task.split(":", 1)
-        return getattr(importlib.import_module(module), function)
+        return _load(benchmark.task)
     return benchmark.task

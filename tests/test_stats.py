@@ -56,3 +56,15 @@ def test_paired_bootstrap_needs_matching_lengths():
 def test_cost_per_correct():
     assert stats.cost_per_correct(0.5, 25) == pytest.approx(0.02)
     assert stats.cost_per_correct(0.5, 0) is None and stats.cost_per_correct(None, 5) is None
+
+
+def test_holm_adjusts_by_rank_and_keeps_the_order():
+    assert stats.holm([0.02, 0.30, 0.005]) == pytest.approx([0.04, 0.30, 0.015])      # x2, x1, x3
+    assert stats.holm([0.03, 0.02]) == pytest.approx([0.04, 0.04])                    # never below the one before it
+    assert stats.holm([0.03]) == [0.03] and stats.holm([]) == [] and stats.holm([0.9, 0.8]) == [1.0, 1.0]
+
+
+def test_sign_flip_agrees_with_mcnemar_on_right_or_wrong_scores():
+    assert stats.sign_flip([1] * 9 + [-1] + [0] * 40) == pytest.approx(stats.mcnemar(1, 9), abs=0.005)
+    assert stats.sign_flip([0, 0]) == 1.0
+    assert stats.sign_flip([1 / 3] * 30) < 0.001

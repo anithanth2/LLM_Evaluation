@@ -12,7 +12,7 @@ Companion project, evaluating applications rather than models: [AI_Evaluation](h
 |---|---|---|
 | 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
 | 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
-| 3 | MMLU-Pro, IFEval, XSTest at full size | in progress: MMLU-Pro added |
+| 3 | MMLU-Pro, IFEval, XSTest at full size | in progress: MMLU-Pro and IFEval added |
 | 4 | Pairwise judge, with position and length bias tests | |
 | 5 | Report, CI, write-up | |
 
@@ -32,6 +32,7 @@ python -m modeleval.run suites/smoke.yaml --dry-run      # what would run, and t
 python -m modeleval.run suites/smoke.yaml                # 50 GSM8K questions on Haiku and Sonnet (about $0.15)
 python -m modeleval.run suites/smoke.yaml -p limit=10 -p models=haiku   # override settings for one run
 python -m modeleval.run suites/mmlu_pro_smoke.yaml       # 50 MMLU-Pro questions on both models (about $0.40)
+python -m modeleval.run suites/ifeval_smoke.yaml         # 50 IFEval prompts on both models (about $0.70)
 python -m modeleval.run suites/selftest.yaml             # free, offline pipeline check
 inspect view --log-dir results/runs/<run folder>/logs    # browse every question, answer and score
 ```
@@ -41,6 +42,7 @@ inspect view --log-dir results/runs/<run folder>/logs    # browse every question
 ```bash
 python -m modeleval.compare results/runs/<run>                     # the models within one run
 python -m modeleval.compare results/runs/<A> results/runs/<B>      # the same model(s) in two runs; A is the baseline
+python -m modeleval.compare --together results/runs/<run1> results/runs/<run2> ...   # several benchmarks in one report
 python -m modeleval.run suites/selftest.yaml -p models=mock,mock2  # free run with two stand-ins, to try it out
 ```
 
@@ -51,9 +53,12 @@ Reads the logs only: no API calls, no cost. Prints a report and saves `compariso
 | Accuracy interval | Wilson, 95% (bootstrap over questions when `epochs` > 1) | How precise is this model's score? |
 | Difference interval | Paired bootstrap over questions, 10,000 resamples, fixed seed | How big is the gap, on the same questions? |
 | McNemar exact p | Only the questions the two models disagree on | Could the gap be chance? |
+| Holm-adjusted p | McNemar's p adjusted for the number of tests in the report | Is it still unlikely to be chance, given how many benchmarks were tested? |
 | Cost per correct answer | The run's cost / correct answers | What does the accuracy cost? |
 
 **`gsm8k_fixed` rows.** Inspect's GSM8K scorer can't read "50%" as 50, so it marks some correct answers wrong. `compare` shows the standard score (`gsm8k`, comparable with published results) and a corrected one (`gsm8k_fixed`), worked out from the saved answers. Wrong answer keys are not corrected.
+
+**Judge all benchmarks together.** The verdict uses the Holm-adjusted p-value, which only counts the tests in that report. Use `--together`, with one run per benchmark chosen before looking at the results.
 
 "Not shown to be real" doesn't mean the models are equal. On an easy benchmark, 50 questions may leave only a few the models disagree on, and at least 6 (all in one direction) are needed to reach p < 0.05.
 
@@ -90,6 +95,7 @@ A misspelled key stops the run with a suggestion: `Unknown setting 'limt'. Did y
 
 - **GSM8K is run zero-shot** (`fewshot: 0`). Inspect's GSM8K task includes 10 worked examples unless told otherwise; the suite sets it explicitly so every model gets the same setup and the report states it.
 - **MMLU-Pro is run zero-shot, with Inspect's own shuffle off** (`shuffle: False`, not changeable). That shuffle has no seed, so runs could get different questions; `sample_seed` does the shuffling instead.
+- **An IFEval prompt counts as right only if every instruction in it is followed exactly** (IFEval's "prompt-level strict" score). Its softer scores are in the Inspect logs.
 - **Current Claude models don't accept a temperature setting**, so answers can vary between runs. `epochs` measures how much.
 - **Errors are retried, wrong answers never are.** A question that hits an API error or timeout is retried up to 2 times; a benchmark run stops if more than 10% of its questions error. Retrying wrong answers would inflate scores.
 

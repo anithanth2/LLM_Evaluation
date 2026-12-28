@@ -13,6 +13,7 @@ from pathlib import Path
 from modeleval.settings import ROOT, Settings
 
 RUNS_DIR = ROOT / "results" / "runs"
+COMPARISONS_DIR = ROOT / "results" / "comparisons"      # reports that cover several runs
 
 
 def create(settings: Settings, runs_dir: Path = RUNS_DIR) -> Path:

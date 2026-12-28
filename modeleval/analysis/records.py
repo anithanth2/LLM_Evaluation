@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from modeleval.analysis.corrections import corrected_scores
+from modeleval.benchmarks import BENCHMARKS
 
 
 class AnalysisError(ValueError):
@@ -57,19 +58,22 @@ class Run:
         return list(self.settings["benchmarks"])
 
 
-def _score(sample, where: str) -> float | None:
-    """1 for right, 0 for wrong; None if the question was never scored."""
+def _score(sample, where: str, score_key: str | None = None) -> float | None:
+    """1 for right, 0 for wrong; None if the question was never scored.
+    score_key: which value to use when the score holds several (IFEval)."""
     from inspect_ai.scorer import value_to_float
 
     if sample.error or not sample.scores:
         return None
     value = next(iter(sample.scores.values())).value
+    if isinstance(value, dict) and score_key in value:
+        value = value[score_key]
     if value in ("C", "I") or isinstance(value, (bool, int, float)):
         number = value_to_float()(value)
         if 0 <= number <= 1:
             return number
     raise AnalysisError(f"{where}: can't read the score {value!r} as right or wrong. "
-                        "This benchmark needs its own rule in modeleval/analysis/records.py")
+                        "This benchmark needs a score_key in modeleval/benchmarks.py")
 
 
 def _corrected(r: ModelResult, samples: list) -> ModelResult | None:
@@ -105,7 +109,7 @@ def load_run(path) -> Run:
         r = ModelResult(bench, spec["name"], status=log.status)
         scored = []
         for s in log.samples or []:
-            value = _score(s, f"{file.name}, question {s.id}")
+            value = _score(s, f"{file.name}, question {s.id}", BENCHMARKS[bench].score_key if bench in BENCHMARKS else None)
             if value is None:
                 r.errors += 1
                 continue

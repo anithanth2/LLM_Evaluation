@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 
 from modeleval import costs, rundir
 from modeleval import scripted_model  # noqa: F401  registers the free "scripted" stand-in model with Inspect
-from modeleval.benchmarks import BENCHMARKS, load_task
+from modeleval.benchmarks import BENCHMARKS, load_task, prepare
 from modeleval.settings import ROOT, Settings, SettingsError, resolve
 
 RETRY_ON_ERROR = 2        # retries for a question that errored (API error, timeout); wrong answers aren't errors
@@ -66,7 +66,8 @@ def summarize(logs, settings: Settings) -> list[dict]:
         model = by_id.get(log.eval.model)
         bench = (log.eval.metadata or {}).get("benchmark", log.eval.task)   # set when the run started
         score = log.results.scores[0] if log.results and log.results.scores else None
-        accuracy = score.metrics["accuracy"].value if score and "accuracy" in score.metrics else None
+        metric = BENCHMARKS[bench].metric if bench in BENCHMARKS else "accuracy"
+        accuracy = score.metrics[metric].value if score and metric in score.metrics else None
         usage = (log.stats.model_usage or {}) if log.stats else {}
         tokens_in = sum((u.input_tokens or 0) + (u.input_tokens_cache_write or 0) + (u.input_tokens_cache_read or 0)
                         for u in usage.values())
@@ -104,6 +105,8 @@ def run(settings: Settings, display: str | None = None, runs_dir=None):
     """Run every benchmark in the suite on every model. Returns (run folder, summary rows)."""
     from inspect_ai import eval as inspect_eval
 
+    for name in settings.benchmarks:
+        prepare(BENCHMARKS[name])                  # stops here, before any paid call, if something is missing
     path = rundir.create(settings, runs_dir) if runs_dir else rundir.create(settings)
     print(f"Run folder: {path}")
     logs = []
@@ -146,11 +149,11 @@ def main(argv=None) -> int:
             print("Nothing was run (--dry-run).")
             return 0
         check_keys(settings)
+        path, rows = run(settings)
     except SettingsError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 2
 
-    path, rows = run(settings)
     print("\n" + summary_table(rows))
     print(f"\nSaved: {path / 'summary.json'}\nBrowse every answer: inspect view --log-dir {path / 'logs'}")
     print(f"Intervals and comparison: python -m modeleval.compare {path}")

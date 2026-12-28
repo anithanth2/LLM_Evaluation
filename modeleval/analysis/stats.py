@@ -4,6 +4,8 @@
     bootstrap_mean(values)        interval for a mean; used for accuracy when epochs > 1
     paired_bootstrap(a, b)        interval for the accuracy difference on the same questions
     mcnemar(only_a, only_b)       exact p-value from the questions the two disagree on
+    sign_flip(differences)        the same idea when questions were repeated (epochs > 1)
+    holm(p_values)                p-values adjusted for running several tests
     cost_per_correct(cost, n)     dollars per correct answer
 
 The question is always the unit. Asking 50 questions 3 times is 50 observations, not 150:
@@ -70,6 +72,31 @@ def mcnemar(only_a: int, only_b: int) -> float:
     k = min(only_a, only_b)
     tail = sum(math.comb(n, i) for i in range(k + 1))      # whole numbers, so exact for any n
     return min(1.0, 2 * tail / 2**n)
+
+
+def sign_flip(differences, resamples: int = RESAMPLES, seed: int = SEED) -> float:
+    """McNemar's coin flip for averaged scores. If the models were equally good, each question's
+    difference could as easily have had the opposite sign; this is how often random signs give a
+    total at least as large. With one right/wrong answer per question it is McNemar's test, simulated."""
+    d = np.asarray(differences, dtype=float)
+    d = d[d != 0]                                          # ties say nothing about which is better
+    if len(d) == 0:
+        return 1.0
+    signs = np.random.default_rng(seed).integers(0, 2, size=(resamples, len(d)), dtype=np.int8) * 2 - 1
+    as_large = np.sum(np.abs(signs @ d) >= abs(d.sum()) - 1e-9)
+    return float((as_large + 1) / (resamples + 1))         # + 1: a simulated p-value is never exactly 0
+
+
+def holm(p_values: list[float]) -> list[float]:
+    """Holm-adjusted p-values, in the same order: compare each with 0.05 as usual.
+    The smallest is multiplied by the number of tests, the next by one fewer, and so on; none may be
+    smaller than the one before it, so once one fails, all larger ones fail too."""
+    adjusted = [0.0] * len(p_values)
+    so_far = 0.0
+    for rank, i in enumerate(sorted(range(len(p_values)), key=lambda i: p_values[i])):
+        so_far = max(so_far, min(1.0, (len(p_values) - rank) * p_values[i]))
+        adjusted[i] = so_far
+    return adjusted
 
 
 def cost_per_correct(cost_usd: float | None, correct: float) -> float | None:
