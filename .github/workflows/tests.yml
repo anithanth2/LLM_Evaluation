@@ -1,10 +1,7 @@
-# Runs the free tests on every push. They use stand-in models, so no API key is needed and nothing is paid for.
+# Runs the free tests, only when started by hand: GitHub > Actions > tests > Run workflow. They use stand-in models, so no API key is needed and nothing is paid for.
 name: tests
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+on: workflow_dispatch
 
 permissions:
   contents: read

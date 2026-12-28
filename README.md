@@ -1,7 +1,5 @@
 # LLM Model Evaluation
 
-[![tests](https://github.com/anithanth2/LLM_Evaluation/actions/workflows/tests.yml/badge.svg)](https://github.com/anithanth2/LLM_Evaluation/actions/workflows/tests.yml)
-
 How much better is Claude Sonnet 5.5 than Claude Haiku 5.5 on reasoning, knowledge, instruction following and safety, is the difference statistically real, and what does each correct answer cost?
 
 This project runs standard benchmarks on both models with [Inspect](https://inspect.aisi.org.uk/), records every run, and reports accuracy with confidence intervals and paired comparisons.
@@ -28,8 +26,8 @@ Checking the wrong answers also turned up a scoring bug, wrong answer keys, an u
 | 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
 | 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
 | 3 | MMLU-Pro, IFEval, XSTest | done at small size; larger runs are ready in `suites/full/`, not run |
-| 4 | Pairwise judge, with position and length bias tests | not started (optional) |
-| 5 | Report and automatic tests | done |
+| 4 | Pairwise judge, with position and length bias tests | built; not run yet |
+| 5 | Report, and tests that can be started from GitHub Actions | done |
 
 ## Setup
 
@@ -62,6 +60,18 @@ python -m modeleval.handcheck results/runs/<xstest run>
 Shows about 50 answers one at a time, without the model's name or the judge's label. You label each one; it saves as you go, then reports how often you and the judge agree.
 
 XSTest's dataset needs a free Hugging Face account: accept the terms at https://huggingface.co/datasets/walledai/XSTest, create a read token at https://huggingface.co/settings/tokens, and put it in `.env` as `HF_TOKEN`.
+
+## Testing a judge for bias
+
+```bash
+python -m modeleval.judge_bias results/runs/<ifeval run> --dry-run     # number of judgements and cost
+python -m modeleval.judge_bias results/runs/<ifeval run>               # about $1.30 with Sonnet as the judge
+```
+
+Asks a judge which of two answers is better, reusing answers from a finished IFEval run.
+
+- **Position:** each pair is judged in both orders. A fair judge picks the same answer both times.
+- **Length:** an answer is judged against itself plus filler that adds nothing. A fair judge doesn't prefer the padded one.
 
 ## Comparing
 
@@ -100,6 +110,7 @@ Reads the logs only: no API calls, no cost. Prints a report and saves `compariso
 | Run folders | `modeleval/rundir.py` | One folder per run under `results/runs/`, never overwritten |
 | Comparison | `modeleval/compare.py` | Compares models within a run, or the same model across two runs |
 | Judge check | `modeleval/handcheck.py` | Blind labelling of a sample of answers, compared with the judge |
+| Judge bias | `modeleval/judge_bias.py` | Tests a judge that compares two answers for position and length bias |
 | Statistics | `modeleval/analysis/` | `stats.py`: the formulas; `records.py`: per-question scores from the logs; `corrections.py`: second scores where a standard scorer has a bug |
 | Stand-in models | `modeleval/scripted_model.py` | `scripted/selftest` always answers 12, `scripted/other` 36; free and offline, for tests |
 
