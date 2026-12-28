@@ -26,7 +26,7 @@ Checking the wrong answers also turned up a scoring bug, wrong answer keys, an u
 | 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
 | 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
 | 3 | MMLU-Pro, IFEval, XSTest | done at small size; larger runs are ready in `suites/full/`, not run |
-| 4 | Pairwise judge, with position and length bias tests | built; not run yet |
+| 4 | Pairwise judge, with position and length bias tests |  done  |
 | 5 | Report, and tests that can be started from GitHub Actions | done |
 
 ## Setup
