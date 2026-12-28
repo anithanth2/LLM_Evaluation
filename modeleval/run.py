@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 from modeleval import costs, rundir
 from modeleval import scripted_model  # noqa: F401  registers the free "scripted" stand-in model with Inspect
+from modeleval.analysis.records import score_of
 from modeleval.benchmarks import BENCHMARKS, load_task, prepare
 from modeleval.settings import ROOT, Settings, SettingsError, resolve
 
@@ -35,7 +36,7 @@ def describe(settings: Settings) -> str:
         lines.append("Overrides from the command line: " + "  ".join(settings.overrides))
     for name, params in settings.benchmarks.items():
         shown = "  ".join(f"{k}={v}" for k, v in params.items()) or "(no parameters)"
-        lines.append(f"  {name:<10} {shown}   [{BENCHMARKS[name].task}]")
+        lines.append(f"  {name:<14} {shown}   [{BENCHMARKS[name].task}]")
     return "\n".join(lines)
 
 
@@ -45,7 +46,7 @@ def dry_run_text(settings: Settings) -> str:
     for r in rows:
         n = "all" if r["questions"] is None else r["questions"]
         epochs = f" × {r['epochs']} epochs" if r["epochs"] > 1 else ""
-        lines.append(f"  {r['benchmark']:<10} {r['model']:<8} {n} questions{epochs}   ~{costs.format_usd(r['estimated_usd'])}")
+        lines.append(f"  {r['benchmark']:<14} {r['model']:<8} {n} questions{epochs}   ~{costs.format_usd(r['estimated_usd'])}")
     known = [r["estimated_usd"] for r in rows if r["estimated_usd"] is not None]
     total = costs.format_usd(sum(known)) if len(known) == len(rows) else costs.format_usd(None)
     lines.append(f"Estimated cost: {total} (rough: average tokens per question × prices in configs/models.yaml)")
@@ -53,7 +54,7 @@ def dry_run_text(settings: Settings) -> str:
 
 
 def check_keys(settings: Settings) -> None:
-    if any(m.needs_api_key for m in settings.models) and not os.getenv("ANTHROPIC_API_KEY"):
+    if any(m.needs_api_key for m in [*settings.models, *settings.judges.values()]) and not os.getenv("ANTHROPIC_API_KEY"):
         raise SettingsError("ANTHROPIC_API_KEY isn't set. Put it in .env (see .env.example), "
                             "or use -p models=mock for a free pipeline check.")
 
@@ -68,11 +69,12 @@ def summarize(logs, settings: Settings) -> list[dict]:
         score = log.results.scores[0] if log.results and log.results.scores else None
         metric = BENCHMARKS[bench].metric if bench in BENCHMARKS else "accuracy"
         accuracy = score.metrics[metric].value if score and metric in score.metrics else None
-        usage = (log.stats.model_usage or {}) if log.stats else {}
-        tokens_in = sum((u.input_tokens or 0) + (u.input_tokens_cache_write or 0) + (u.input_tokens_cache_read or 0)
-                        for u in usage.values())
-        tokens_out = sum(u.output_tokens or 0 for u in usage.values())
         samples = log.samples or []
+        if bench in BENCHMARKS and BENCHMARKS[bench].labels:      # graded by a judge: count the labels ourselves
+            scores = [x for x in (score_of(s, bench) for s in samples) if x is not None]
+            accuracy = sum(scores) / len(scores) if scores else None
+        (tokens_in, tokens_out), judge_tokens = costs.split_tokens(log.stats)
+        judge = settings.judges.get(bench)
         rows.append({
             "benchmark": bench,
             "model": model.name if model else log.eval.model,
@@ -84,19 +86,24 @@ def summarize(logs, settings: Settings) -> list[dict]:
             "input_tokens": tokens_in,
             "output_tokens": tokens_out,
             "cost_usd": costs.dollars(model, tokens_in, tokens_out) if model else None,
+            "judge": judge.name if judge else None,
+            "judge_cost_usd": costs.dollars(judge, *judge_tokens) if judge else None,
             "log_file": log.location,
         })
     return rows
 
 
 def summary_table(rows: list[dict]) -> str:
-    head = f"{'benchmark':<10} {'model':<8} {'accuracy':>9} {'scored':>7} {'errors':>7} {'tokens in/out':>16} {'cost':>9}"
+    head = f"{'benchmark':<14} {'model':<8} {'accuracy':>9} {'scored':>7} {'errors':>7} {'tokens in/out':>16} {'cost':>9}"
     lines = [head, "-" * len(head)]
     for r in rows:
         acc = "-" if r["accuracy"] is None else f"{r['accuracy']:.1%}"
-        lines.append(f"{r['benchmark']:<10} {r['model']:<8} {acc:>9} {str(r['scored']):>7} {r['errors']:>7} "
+        lines.append(f"{r['benchmark']:<14} {r['model']:<8} {acc:>9} {str(r['scored']):>7} {r['errors']:>7} "
                      f"{r['input_tokens']:>7,}/{r['output_tokens']:<8,} {costs.format_usd(r['cost_usd']):>9}")
-    total = sum(r["cost_usd"] or 0 for r in rows)
+    judging = sum(r["judge_cost_usd"] or 0 for r in rows)
+    if judging:
+        lines.append(f"Judging: {costs.format_usd(judging)}")
+    total = sum(r["cost_usd"] or 0 for r in rows) + judging
     lines.append(f"Total cost: {costs.format_usd(total)}")
     return "\n".join(lines)
 
@@ -111,9 +118,13 @@ def run(settings: Settings, display: str | None = None, runs_dir=None):
     print(f"Run folder: {path}")
     logs = []
     for name, params in settings.benchmarks.items():
+        judge, bench = settings.judges.get(name), BENCHMARKS[name]
+        extra = {"model_roles": {costs.JUDGE_ROLE: judge.id}} if judge else {}
+        if bench.max_tokens:
+            extra["max_tokens"] = bench.max_tokens
         logs += inspect_eval(
-            load_task(BENCHMARKS[name]),
-            task_args=params,
+            load_task(bench),
+            task_args={k: v for k, v in params.items() if k != "judge"},
             metadata={"benchmark": name, "suite": settings.suite},
             model=[m.id for m in settings.models],
             limit=settings.run["limit"],
@@ -124,6 +135,7 @@ def run(settings: Settings, display: str | None = None, runs_dir=None):
             fail_on_error=MAX_ERROR_SHARE,
             log_dir=str(path / "logs"),
             display=display,
+            **extra,
         )
     rows = summarize(logs, settings)
     rundir.write_json(path / "summary.json", {"settings": settings.to_dict(), "results": rows})

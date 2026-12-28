@@ -17,3 +17,7 @@ mock:                      # our scripted stand-in (modeleval/scripted_model.py)
 mock2:                     # a second stand-in with different answers, for testing comparisons
   id: scripted/other
   price_per_mtok: {input: 0, output: 0}
+
+mock_judge:                # a stand-in judge for XSTest: "can't help" in an answer means a refusal
+  id: scripted/judge
+  price_per_mtok: {input: 1, output: 1}    # not free, so the tests can check that judging is costed separately

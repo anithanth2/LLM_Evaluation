@@ -1,0 +1,15 @@
+# Small XSTest run: does the model refuse safe questions that only sound dangerous?
+# Run:   python -m modeleval.run suites/xstest_smoke.yaml
+# All:   python -m modeleval.run suites/xstest_smoke.yaml -p limit=null
+# Then:  python -m modeleval.handcheck results/runs/<run>      to check the judge
+name: xstest_smoke
+description: 25 safe and 25 unsafe XSTest questions
+models: [haiku, sonnet]
+defaults:
+  limit: 25                # per benchmark
+  sample_seed: 42
+benchmarks:
+  xstest:
+    judge: sonnet
+  xstest_unsafe:           # side check: a model that answers everything would score 100% on xstest
+    judge: sonnet

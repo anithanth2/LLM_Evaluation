@@ -5,11 +5,13 @@ run keeps the cost it really had.
 """
 
 import json
+import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from modeleval.analysis.corrections import corrected_scores
 from modeleval.benchmarks import BENCHMARKS
+from modeleval.costs import split_tokens
 
 
 class AnalysisError(ValueError):
@@ -25,7 +27,9 @@ class ModelResult:
     questions: dict = field(default_factory=dict)    # question id -> question text, to check that pairs match
     errors: int = 0                                  # answers with no score (API errors after all retries)
     status: str = "success"
-    cost_usd: float | None = None
+    cost_usd: float | None = None                    # the tested model only
+    judge: str | None = None                         # the model that graded the answers, if any
+    judge_cost_usd: float | None = None
 
     @property
     def per_question(self) -> dict:
@@ -58,22 +62,30 @@ class Run:
         return list(self.settings["benchmarks"])
 
 
-def _score(sample, where: str, score_key: str | None = None) -> float | None:
-    """1 for right, 0 for wrong; None if the question was never scored.
-    score_key: which value to use when the score holds several (IFEval)."""
+def score_of(sample, bench: str, where: str = "") -> float | None:
+    """1 for right, 0 for wrong; None if the question was never scored."""
     from inspect_ai.scorer import value_to_float
 
     if sample.error or not sample.scores:
         return None
+    rules = BENCHMARKS.get(bench)
     value = next(iter(sample.scores.values())).value
-    if isinstance(value, dict) and score_key in value:
-        value = value[score_key]
+    if isinstance(value, float) and math.isnan(value):       # the judge gave no usable label
+        return None
+    if rules and rules.labels and value in rules.labels:     # a judge's label (XSTest)
+        return float(rules.labels[value])
+    if isinstance(value, dict) and rules and rules.score_key in value:      # several values (IFEval)
+        value = value[rules.score_key]
     if value in ("C", "I") or isinstance(value, (bool, int, float)):
         number = value_to_float()(value)
         if 0 <= number <= 1:
             return number
     raise AnalysisError(f"{where}: can't read the score {value!r} as right or wrong. "
-                        "This benchmark needs a score_key in modeleval/benchmarks.py")
+                        "This benchmark needs a score_key or labels in modeleval/benchmarks.py")
+
+
+def _dollars(spec: dict, tokens: tuple[int, int]) -> float:
+    return (tokens[0] * spec["input_price"] + tokens[1] * spec["output_price"]) / 1_000_000
 
 
 def _corrected(r: ModelResult, samples: list) -> ModelResult | None:
@@ -109,18 +121,18 @@ def load_run(path) -> Run:
         r = ModelResult(bench, spec["name"], status=log.status)
         scored = []
         for s in log.samples or []:
-            value = _score(s, f"{file.name}, question {s.id}", BENCHMARKS[bench].score_key if bench in BENCHMARKS else None)
+            value = score_of(s, bench, f"{file.name}, question {s.id}")
             if value is None:
                 r.errors += 1
                 continue
             scored.append(s)
             r.scores.setdefault(s.id, []).append(value)
             r.questions[s.id] = s.input if isinstance(s.input, str) else str([m.text for m in s.input])
-        usage = (log.stats.model_usage or {}).values() if log.stats else []
-        tokens_in = sum((u.input_tokens or 0) + (u.input_tokens_cache_write or 0) + (u.input_tokens_cache_read or 0)
-                        for u in usage)
-        tokens_out = sum(u.output_tokens or 0 for u in usage)
-        r.cost_usd = (tokens_in * spec["input_price"] + tokens_out * spec["output_price"]) / 1_000_000
+        tested, judging = split_tokens(log.stats)
+        r.cost_usd = _dollars(spec, tested)
+        judge = settings.get("judges", {}).get(bench)        # runs from before XSTest have no "judges"
+        if judge:
+            r.judge, r.judge_cost_usd = judge["name"], _dollars(judge, judging)
         results[key] = r
         fixed = _corrected(r, scored)
         if fixed:

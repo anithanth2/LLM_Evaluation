@@ -60,6 +60,7 @@ class Settings:
     benchmarks: dict           # benchmark name -> its task parameters
     suite_file: str = ""
     overrides: list = field(default_factory=list)
+    judges: dict = field(default_factory=dict)   # benchmark name -> ModelSpec of its judge, where it has one
 
     def to_dict(self) -> dict:
         """What gets printed at the start of a run and saved as settings.json."""
@@ -170,12 +171,16 @@ def resolve(suite_file, overrides: list[str] | None = None, models_file: Path = 
     if run["epochs"] < 1 or run["max_connections"] < 1:
         raise SettingsError("'epochs' and 'max_connections' must be 1 or more")
 
+    available = load_models(models_file)
+    judges = {name: _pick_models([params["judge"]], available)[0]
+              for name, params in benchmarks.items() if "judge" in params}
     return Settings(
         suite=suite.get("name") or path.stem,
         description=suite.get("description", ""),
-        models=_pick_models(model_names, load_models(models_file)),
+        models=_pick_models(model_names, available),
         run=run,
         benchmarks=benchmarks,
         suite_file=str(path),
         overrides=overrides,
+        judges=judges,
     )

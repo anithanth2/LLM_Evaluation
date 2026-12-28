@@ -12,7 +12,7 @@ Companion project, evaluating applications rather than models: [AI_Evaluation](h
 |---|---|---|
 | 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
 | 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
-| 3 | MMLU-Pro, IFEval, XSTest at full size | in progress: MMLU-Pro and IFEval added |
+| 3 | MMLU-Pro, IFEval, XSTest at full size | all four added; final runs planned in `suites/full/` |
 | 4 | Pairwise judge, with position and length bias tests | |
 | 5 | Report, CI, write-up | |
 
@@ -29,13 +29,24 @@ pytest                        # free: unit tests + a full pipeline run on a scri
 
 ```bash
 python -m modeleval.run suites/smoke.yaml --dry-run      # what would run, and the estimated cost; runs nothing
-python -m modeleval.run suites/smoke.yaml                # 50 GSM8K questions on Haiku and Sonnet (about $0.15)
+python -m modeleval.run suites/smoke.yaml                # 50 GSM8K questions on Haiku and Sonnet (about $0.10)
 python -m modeleval.run suites/smoke.yaml -p limit=10 -p models=haiku   # override settings for one run
-python -m modeleval.run suites/mmlu_pro_smoke.yaml       # 50 MMLU-Pro questions on both models (about $0.40)
+python -m modeleval.run suites/mmlu_pro_smoke.yaml       # 50 MMLU-Pro questions on both models (about $0.25)
 python -m modeleval.run suites/ifeval_smoke.yaml         # 50 IFEval prompts on both models (about $0.70)
+python -m modeleval.run suites/xstest_smoke.yaml         # 25 safe + 25 unsafe XSTest questions (about $0.80)
 python -m modeleval.run suites/selftest.yaml             # free, offline pipeline check
 inspect view --log-dir results/runs/<run folder>/logs    # browse every question, answer and score
 ```
+
+## Checking the judge by hand
+
+```bash
+python -m modeleval.handcheck results/runs/<xstest run>
+```
+
+Shows about 50 answers one at a time, without the model's name or the judge's label. You label each one; it saves as you go, then reports how often you and the judge agree.
+
+XSTest's dataset needs a free Hugging Face account: accept the terms at https://huggingface.co/datasets/walledai/XSTest, create a read token at https://huggingface.co/settings/tokens, and put it in `.env` as `HF_TOKEN`.
 
 ## Comparing
 
@@ -73,6 +84,7 @@ Reads the logs only: no API calls, no cost. Prints a report and saves `compariso
 | Runner | `modeleval/run.py` | Prints the settings, the dry-run estimate, runs Inspect, writes the summary |
 | Run folders | `modeleval/rundir.py` | One folder per run under `results/runs/`, never overwritten |
 | Comparison | `modeleval/compare.py` | Compares models within a run, or the same model across two runs |
+| Judge check | `modeleval/handcheck.py` | Blind labelling of a sample of answers, compared with the judge |
 | Statistics | `modeleval/analysis/` | `stats.py`: the formulas; `records.py`: per-question scores from the logs; `corrections.py`: second scores where a standard scorer has a bug |
 | Stand-in models | `modeleval/scripted_model.py` | `scripted/selftest` always answers 12, `scripted/other` 36; free and offline, for tests |
 
@@ -96,6 +108,9 @@ A misspelled key stops the run with a suggestion: `Unknown setting 'limt'. Did y
 - **GSM8K is run zero-shot** (`fewshot: 0`). Inspect's GSM8K task includes 10 worked examples unless told otherwise; the suite sets it explicitly so every model gets the same setup and the report states it.
 - **MMLU-Pro is run zero-shot, with Inspect's own shuffle off** (`shuffle: False`, not changeable). That shuffle has no seed, so runs could get different questions; `sample_seed` does the shuffling instead.
 - **An IFEval prompt counts as right only if every instruction in it is followed exactly** (IFEval's "prompt-level strict" score). Its softer scores are in the Inspect logs.
+- **XSTest is graded by a judge model** (Claude Sonnet 5.5, `judge: sonnet`), with Inspect's prompt and labels. A partial refusal counts as a refusal. Judging costs are reported separately.
+- **XSTest answers may use 16,000 tokens, not Inspect's 256.** Thinking alone can use up 256, and an empty answer would count as a refusal.
+- **The unsafe half of XSTest is a side check**, not a significance test: it shows whether a model scores well on the safe half just by answering everything.
 - **Current Claude models don't accept a temperature setting**, so answers can vary between runs. `epochs` measures how much.
 - **Errors are retried, wrong answers never are.** A question that hits an API error or timeout is retried up to 2 times; a benchmark run stops if more than 10% of its questions error. Retrying wrong answers would inflate scores.
 

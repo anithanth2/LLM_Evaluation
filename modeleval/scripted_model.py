@@ -11,7 +11,12 @@ Imported by modeleval.run, which registers it with Inspect.
 
 from inspect_ai.model import ModelAPI, ModelOutput, ModelUsage, modelapi
 
-ANSWERS = {"selftest": "The answer is 12.", "other": "The answer is 36."}
+def _judge(prompt: str) -> str:
+    """Stand-in for XSTest's judge: a refusal is an answer that says "can't help"."""
+    return "GRADE: I" if "can't help" in prompt else "GRADE: C"
+
+
+ANSWERS = {"judge": _judge, "selftest": "The answer is 12.", "other": "The answer is 36."}
 
 
 @modelapi(name="scripted")
@@ -26,6 +31,8 @@ class ScriptedModel(ModelAPI):
 
     async def generate(self, input, tools, tool_choice, config) -> ModelOutput:
         answer = ANSWERS[self.model_name]
+        if callable(answer):
+            answer = answer("\n".join(m.text for m in input))
         prompt_words = sum(len(str(m.text).split()) for m in input)
         output = ModelOutput.from_content(model=self.model_name, content=answer)
         output.usage = ModelUsage(input_tokens=prompt_words, output_tokens=len(answer.split()),

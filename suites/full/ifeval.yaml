@@ -1,0 +1,12 @@
+# Final run, ifeval: every prompt.
+# Sizes were fixed before any final run. Run once, and report the result whatever it is.
+# caffeinate -i python -m modeleval.run suites/full/ifeval.yaml
+name: full_ifeval
+description: "Final run: every prompt"
+models: [haiku, sonnet]
+defaults:
+  limit: null
+  sample_seed: 42
+  epochs: 1
+benchmarks:
+  ifeval: {}

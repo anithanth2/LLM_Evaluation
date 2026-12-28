@@ -21,6 +21,7 @@ from modeleval import rundir
 from modeleval.analysis import stats
 from modeleval.analysis.corrections import CORRECTIONS
 from modeleval.analysis.records import AnalysisError, ModelResult, Run, load_run
+from modeleval.benchmarks import BENCHMARKS
 
 ALPHA = 1 - stats.CONFIDENCE
 FEW_DISAGREEMENTS = 10     # below this, the bootstrap interval rests on too few questions to trust
@@ -39,6 +40,7 @@ def describe_result(r: ModelResult) -> dict:
     return {"benchmark": r.benchmark, "model": r.model, "status": r.status, "questions": n, "answers": r.answers,
             "errors": r.errors, "correct": r.correct, "accuracy": accuracy, "interval": interval,
             "interval_method": method, "cost_usd": r.cost_usd,
+            "judge": r.judge, "judge_cost_usd": r.judge_cost_usd,
             "cost_per_correct_usd": stats.cost_per_correct(r.cost_usd, r.correct)}
 
 
@@ -66,6 +68,7 @@ def compare_pair(a: ModelResult, b: ModelResult, name_a: str, name_b: str) -> di
             "baseline_better": only_a, "candidate_better": only_b, "p": p,
             "test": "McNemar exact" if once else "Sign-flip test", "rescored_from": None,
             "tests": 1, "p_adjusted": p, "significant": p < ALPHA,      # adjust_for_tests() updates these three
+            "side_check": a.benchmark in BENCHMARKS and BENCHMARKS[a.benchmark].side_check,
             "few_disagreements": only_a + only_b < FEW_DISAGREEMENTS}
 
 
@@ -75,8 +78,9 @@ def rescored_pair(a: ModelResult, b: ModelResult, name_a: str, name_b: str, benc
 
 def adjust_for_tests(pairs: list[dict]) -> None:
     """Holm across every test in the report. A corrected score (gsm8k_fixed) is the same test scored
-    again, not an extra one, so it is adjusted by putting it in the place of its standard score."""
-    family = [p for p in pairs if not p["rescored_from"]]
+    again, not an extra one, so it is adjusted by putting it in the place of its standard score.
+    Side checks (xstest_unsafe) aren't tests at all: no verdict, and not counted."""
+    family = [p for p in pairs if not p["rescored_from"] and not p["side_check"]]
     for i, p in enumerate(family):
         same = (p["benchmark"], p["baseline"], p["candidate"])
         rescored = [q for q in pairs if (q["rescored_from"], q["baseline"], q["candidate"]) == same]
@@ -138,8 +142,10 @@ def compare(run_a: Run, run_b: Run | None = None) -> dict:
             continue                                 # a corrected row: the same problems are noted on the standard one
         if r["status"] != "success":
             notes.append(f"{r['benchmark']}, {r['model']}: the run ended with status '{r['status']}', so it is incomplete")
+        if r["judge"]:
+            notes.append(f"{r['benchmark']}, {r['model']}: graded by {r['judge']}; judging cost {_usd(r['judge_cost_usd'])}, not in the costs above")
         if r["errors"]:
-            notes.append(f"{r['benchmark']}, {r['model']}: {r['errors']} answers errored and are left out, not counted as wrong")
+            notes.append(f"{r['benchmark']}, {r['model']}: {r['errors']} answers errored or got no grade, and are left out, not counted as wrong")
     adjust_for_tests(pairs)
     return {"kind": "one run" if run_b is None else "two runs", "confidence": stats.CONFIDENCE, "resamples": stats.RESAMPLES, "seed": stats.SEED,
             "runs": [str(r.path) for r in runs], "results": results, "comparisons": pairs, "notes": notes}
@@ -185,13 +191,13 @@ def report(c: dict) -> str:
     lines = []
     if two_runs:
         lines += [f"A (baseline): {c['runs'][0]}", f"B:            {c['runs'][1]}", ""]
-    head = f"{'benchmark':<12} {'model':<12} {'accuracy':>8}  {'95% interval':<16} {'questions':>9} {'cost':>10} {'per correct':>12}"
+    head = f"{'benchmark':<14} {'model':<12} {'accuracy':>8}  {'95% interval':<16} {'questions':>9} {'cost':>10} {'per correct':>12}"
     lines += [head, "-" * len(head)]
     for r in c["results"]:
         name = r["model"] + (f" ({'AB'[c['runs'].index(r['run'])]})" if two_runs else "")
         acc = "-" if r["accuracy"] is None else f"{r['accuracy']:.1%}"
         ci = "-" if r["interval"] is None else f"{r['interval'][0]:.1%} to {r['interval'][1]:.1%}"
-        lines.append(f"{r['benchmark']:<12} {name:<12} {acc:>8}  {ci:<16} {r['questions']:>9} "
+        lines.append(f"{r['benchmark']:<14} {name:<12} {acc:>8}  {ci:<16} {r['questions']:>9} "
                      f"{_usd(r['cost_usd']):>10} {_usd(r['cost_per_correct_usd']):>12}")
     for p in c["comparisons"]:
         low, high = p["interval"]
@@ -199,6 +205,9 @@ def report(c: dict) -> str:
                   f"  Difference: {_points(p['difference'])} points (95% interval {_points(low)} to {_points(high)})",
                   f"  Better on: {p['candidate']} {p['candidate_better']} questions, {p['baseline']} {p['baseline_better']}; "
                   f"level on {p['questions'] - p['candidate_better'] - p['baseline_better']}"]
+        if p["side_check"]:
+            lines.append("  Side check, not one of the significance tests.")
+            continue
         adjusted = f"; adjusted for {p['tests']} tests (Holm): {p['p_adjusted']:.3g}" if p["tests"] > 1 else ""
         lines.append(f"  {p['test']} p = {p['p']:.3g}{adjusted}")
         lines.append(f"  {verdict(p)}")
@@ -207,7 +216,7 @@ def report(c: dict) -> str:
                          "so the interval for the difference is unreliable. Run more questions.")
         if p["unpaired_questions"]:
             lines.append(f"  {p['unpaired_questions']} questions without an answer from both were left out.")
-    if c["kind"] == "one run" and sum(not p["rescored_from"] for p in c["comparisons"]) == 1:
+    if c["kind"] == "one run" and sum(not p["rescored_from"] and not p["side_check"] for p in c["comparisons"]) == 1:
         lines += ["", "This verdict counts one test. If you tested other benchmarks too, judge them in one report with --together."]
     if not c["comparisons"] and not c["notes"]:
         lines += ["", "Only one model in this run, so there's nothing to compare."]

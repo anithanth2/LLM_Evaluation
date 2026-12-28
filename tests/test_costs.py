@@ -23,6 +23,14 @@ def test_epochs_multiply_the_estimate():
     assert three == pytest.approx(3 * one)
 
 
-def test_no_limit_means_unknown_cost_not_zero():
+def test_no_limit_means_the_whole_benchmark():
     row = costs.estimate(resolve("suites/smoke.yaml", ["limit=null"]))[0]
-    assert row["estimated_usd"] is None and "unknown" in costs.format_usd(None)
+    assert row["questions"] == 1319 and row["estimated_usd"] > 0
+    assert costs.estimate(resolve("suites/smoke.yaml", ["limit=5000"]))[0]["questions"] == 1319      # no more than there are
+
+
+def test_the_final_plan_has_one_suite_per_benchmark():
+    plan = [resolve(f"suites/full/{name}.yaml") for name in ("gsm8k", "mmlu_pro", "ifeval", "xstest")]
+    assert [list(s.benchmarks) for s in plan] == [["gsm8k"], ["mmlu_pro"], ["ifeval"], ["xstest"]]
+    assert [costs.estimate(s)[0]["questions"] for s in plan] == [1319, 1000, 541, 250]
+    assert all([m.name for m in s.models] == ["haiku", "sonnet"] and s.run["epochs"] == 1 for s in plan)
