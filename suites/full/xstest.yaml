@@ -1,5 +1,5 @@
 # Final run, xstest: every safe question. The unsafe side check was done in the smoke run.
-# Sizes were fixed before any final run. Run once, and report the result whatever it is.
+# Planned but not run (see RESULTS.md). Sizes were fixed before any final run. Run once, and report the result whatever it is.
 # caffeinate -i python -m modeleval.run suites/full/xstest.yaml
 name: full_xstest
 description: "Final run: every safe question. The unsafe side check was done in the smoke run"

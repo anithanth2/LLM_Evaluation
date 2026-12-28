@@ -1,5 +1,5 @@
 # Final run, mmlu_pro: 1,000 of 12,032: a good chance of detecting a gap of 2-3 points, at about a twelfth of the cost.
-# Sizes were fixed before any final run. Run once, and report the result whatever it is.
+# Planned but not run (see RESULTS.md). Sizes were fixed before any final run. Run once, and report the result whatever it is.
 # caffeinate -i python -m modeleval.run suites/full/mmlu_pro.yaml
 name: full_mmlu_pro
 description: "Final run: 1,000 of 12,032: a good chance of detecting a gap of 2-3 points, at about a twelfth of the cost"

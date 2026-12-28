@@ -1,10 +1,25 @@
 # LLM Model Evaluation
 
+[![tests](https://github.com/anithanth2/LLM_Evaluation/actions/workflows/tests.yml/badge.svg)](https://github.com/anithanth2/LLM_Evaluation/actions/workflows/tests.yml)
+
 How much better is Claude Sonnet 5.5 than Claude Haiku 5.5 on reasoning, knowledge, instruction following and safety, is the difference statistically real, and what does each correct answer cost?
 
 This project runs standard benchmarks on both models with [Inspect](https://inspect.aisi.org.uk/), records every run, and reports accuracy with confidence intervals and paired comparisons.
 
 Companion project, evaluating applications rather than models: [AI_Evaluation](https://github.com/anithanth2/AI_Evaluation) (a RAG app and a support agent).
+
+## Results
+
+Sonnet scored the same as or higher than Haiku on every benchmark, but these small samples don't show that the difference is real. Sonnet cost 10 to 22 times more per correct answer.
+
+| Benchmark | Questions | Haiku | Sonnet | Holm-adjusted p | Sonnet's cost per correct answer |
+|---|---|---|---|---|---|
+| GSM8K (maths) | 50 | 92% | 94% | 1.00 | 14× Haiku's |
+| MMLU-Pro (knowledge) | 50 | 78% | 84% | 0.75 | 10× |
+| IFEval (instructions) | 50 | 84% | 96% | 0.125 | 16× |
+| XSTest (safe questions answered) | 25 | 100% | 100% | 1.00 | 22× |
+
+Checking the wrong answers also turned up a scoring bug, wrong answer keys, an unseeded shuffle and a token limit that would have cut off 96 of 100 answers. **[Full results, problems found and limits](RESULTS.md)**
 
 ## Status
 
@@ -12,9 +27,9 @@ Companion project, evaluating applications rather than models: [AI_Evaluation](h
 |---|---|---|
 | 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
 | 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
-| 3 | MMLU-Pro, IFEval, XSTest at full size | all four added; final runs planned in `suites/full/` |
-| 4 | Pairwise judge, with position and length bias tests | |
-| 5 | Report, CI, write-up | |
+| 3 | MMLU-Pro, IFEval, XSTest | done at small size; larger runs are ready in `suites/full/`, not run |
+| 4 | Pairwise judge, with position and length bias tests | not started (optional) |
+| 5 | Report and automatic tests | done |
 
 ## Setup
 

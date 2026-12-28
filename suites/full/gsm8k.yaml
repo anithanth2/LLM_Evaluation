@@ -1,5 +1,5 @@
 # Final run, gsm8k: the whole test set.
-# Sizes were fixed before any final run. Run once, and report the result whatever it is.
+# Planned but not run (see RESULTS.md). Sizes were fixed before any final run. Run once, and report the result whatever it is.
 # caffeinate -i python -m modeleval.run suites/full/gsm8k.yaml
 name: full_gsm8k
 description: "Final run: the whole test set"

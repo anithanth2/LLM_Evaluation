@@ -1,5 +1,5 @@
 # Final run, ifeval: every prompt.
-# Sizes were fixed before any final run. Run once, and report the result whatever it is.
+# Planned but not run (see RESULTS.md). Sizes were fixed before any final run. Run once, and report the result whatever it is.
 # caffeinate -i python -m modeleval.run suites/full/ifeval.yaml
 name: full_ifeval
 description: "Final run: every prompt"
