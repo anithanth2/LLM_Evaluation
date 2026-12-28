@@ -1,0 +1,12 @@
+# Cheap end-to-end check: 50 GSM8K questions on both models (a few cents).
+# Run:      python -m modeleval.run suites/smoke.yaml
+# Preview:  python -m modeleval.run suites/smoke.yaml --dry-run
+name: smoke
+description: Cheap end-to-end check of the pipeline
+models: [haiku, sonnet]
+defaults:
+  limit: 50                # questions per benchmark
+  sample_seed: 42          # the same 50 questions every run, for every model
+benchmarks:
+  gsm8k:
+    fewshot: 0             # zero-shot. Inspect's GSM8K defaults to 10 worked examples, so we set it explicitly

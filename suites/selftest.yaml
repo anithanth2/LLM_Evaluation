@@ -1,0 +1,10 @@
+# Free pipeline check: a few local arithmetic questions on the mock model. No internet, no API key.
+# Used by the unit tests and CI. Run: python -m modeleval.run suites/selftest.yaml
+name: selftest
+description: Free pipeline check with local questions and the mock model
+models: [mock]
+defaults:
+  limit: 5
+  sample_seed: 42
+benchmarks:
+  selftest: {}

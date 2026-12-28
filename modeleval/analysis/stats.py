@@ -1,0 +1,79 @@
+"""The statistics behind a comparison. Plain functions on plain numbers: no Inspect, no files.
+
+    wilson(correct, n)            interval for one model's accuracy (each question asked once)
+    bootstrap_mean(values)        interval for a mean; used for accuracy when epochs > 1
+    paired_bootstrap(a, b)        interval for the accuracy difference on the same questions
+    mcnemar(only_a, only_b)       exact p-value from the questions the two disagree on
+    cost_per_correct(cost, n)     dollars per correct answer
+
+The question is always the unit. Asking 50 questions 3 times is 50 observations, not 150:
+repeats of a question are averaged first, otherwise the intervals would be too narrow.
+"""
+
+import math
+from statistics import NormalDist
+
+import numpy as np
+
+CONFIDENCE = 0.95
+RESAMPLES = 10_000
+SEED = 42                  # fixed, so the same logs always give the same report
+
+
+def wilson(correct: int, n: int, confidence: float = CONFIDENCE) -> tuple[float, float]:
+    """Wilson score interval. Unlike p ± 1.96·SE it stays inside 0-100% and still has a width at 100%,
+    which matters on GSM8K, where scores are close to the ceiling."""
+    if n < 1 or not 0 <= correct <= n:
+        raise ValueError(f"need 0 <= correct <= n and n >= 1, got correct={correct}, n={n}")
+    z = NormalDist().inv_cdf((1 + confidence) / 2)
+    p = correct / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    low = 0.0 if correct == 0 else centre - half
+    high = 1.0 if correct == n else centre + half
+    return low, high
+
+
+def bootstrap_mean(values, confidence: float = CONFIDENCE, resamples: int = RESAMPLES,
+                   seed: int = SEED) -> tuple[float, float]:
+    """Percentile bootstrap interval for the mean of one value per question.
+
+    Resampling n questions with replacement only depends on how often each distinct value is drawn,
+    so drawing those counts (a multinomial) is the same thing and fast for any benchmark size."""
+    values = np.asarray(values, dtype=float)
+    n = len(values)
+    if n < 1:
+        raise ValueError("need at least one question")
+    distinct, counts = np.unique(values, return_counts=True)
+    draws = np.random.default_rng(seed).multinomial(n, counts / n, size=resamples)
+    means = draws @ distinct / n
+    tail = (1 - confidence) / 2
+    low, high = np.quantile(means, [tail, 1 - tail])
+    return float(low), float(high)
+
+
+def paired_bootstrap(a, b, **kwargs) -> tuple[float, float]:
+    """Interval for mean(b) - mean(a), where a[i] and b[i] are scores on the same question i.
+    Resampling whole questions keeps the pairing, so shared easy and hard questions cancel out."""
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    if a.shape != b.shape:
+        raise ValueError(f"paired scores must line up: {len(a)} vs {len(b)}")
+    return bootstrap_mean(b - a, **kwargs)
+
+
+def mcnemar(only_a: int, only_b: int) -> float:
+    """Exact two-sided McNemar test. If the models were equally good, a question that only one of
+    them gets right would be a coin flip; this is the chance of a split at least this uneven."""
+    n = only_a + only_b
+    if n == 0:
+        return 1.0
+    k = min(only_a, only_b)
+    tail = sum(math.comb(n, i) for i in range(k + 1))      # whole numbers, so exact for any n
+    return min(1.0, 2 * tail / 2**n)
+
+
+def cost_per_correct(cost_usd: float | None, correct: float) -> float | None:
+    """None when the cost is unknown or nothing was correct (no such price exists)."""
+    if cost_usd is None or correct <= 0:
+        return None
+    return cost_usd / correct

@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+results/
+logs/
+# design notes kept locally, not in git
+docs/design_decisions.md

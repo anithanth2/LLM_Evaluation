@@ -1,0 +1,19 @@
+# The "environment": which models exist, their Inspect ids and their prices (TAF's .ini file).
+# Keys are not here: they come from .env (ANTHROPIC_API_KEY).
+# Prices are dollars per million tokens: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-22)
+
+haiku:
+  id: anthropic/claude-haiku-5-5
+  price_per_mtok: {input: 0.10, output: 0.50}
+
+sonnet:
+  id: anthropic/claude-sonnet-5-5
+  price_per_mtok: {input: 2.00, output: 10.00}
+
+mock:                      # our scripted stand-in (modeleval/scripted_model.py): free, offline, no key
+  id: scripted/selftest
+  price_per_mtok: {input: 0, output: 0}
+
+mock2:                     # a second stand-in with different answers, for testing comparisons
+  id: scripted/other
+  price_per_mtok: {input: 0, output: 0}

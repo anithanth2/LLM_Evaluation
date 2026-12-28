@@ -1,0 +1,100 @@
+# LLM Model Evaluation
+
+How much better is Claude Sonnet 5.5 than Claude Haiku 5.5 on reasoning, knowledge, instruction following and safety, is the difference statistically real, and what does each correct answer cost?
+
+This project runs standard benchmarks on both models with [Inspect](https://inspect.aisi.org.uk/), records every run, and reports accuracy with confidence intervals and paired comparisons.
+
+Companion project, evaluating applications rather than models: [AI_Evaluation](https://github.com/anithanth2/AI_Evaluation) (a RAG app and a support agent).
+
+## Status
+
+| Step | What | State |
+|---|---|---|
+| 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
+| 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
+| 3 | MMLU-Pro, IFEval, XSTest at full size | next |
+| 4 | Pairwise judge, with position and length bias tests | |
+| 5 | Report, CI, write-up | |
+
+## Setup
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # then put your ANTHROPIC_API_KEY in .env
+pytest                        # free: unit tests + a full pipeline run on a scripted stand-in model
+```
+
+## Running
+
+```bash
+python -m modeleval.run suites/smoke.yaml --dry-run      # what would run, and the estimated cost; runs nothing
+python -m modeleval.run suites/smoke.yaml                # 50 GSM8K questions on Haiku and Sonnet (about $0.15)
+python -m modeleval.run suites/smoke.yaml -p limit=10 -p models=haiku   # override settings for one run
+python -m modeleval.run suites/selftest.yaml             # free, offline pipeline check
+inspect view --log-dir results/runs/<run folder>/logs    # browse every question, answer and score
+```
+
+## Comparing
+
+```bash
+python -m modeleval.compare results/runs/<run>                     # the models within one run
+python -m modeleval.compare results/runs/<A> results/runs/<B>      # the same model(s) in two runs; A is the baseline
+python -m modeleval.run suites/selftest.yaml -p models=mock,mock2  # free run with two stand-ins, to try it out
+```
+
+Reads the logs only: no API calls, no cost. Prints a report and saves `comparison.json` in the run folder.
+
+| Reported | How | Answers |
+|---|---|---|
+| Accuracy interval | Wilson, 95% (bootstrap over questions when `epochs` > 1) | How precise is this model's score? |
+| Difference interval | Paired bootstrap over questions, 10,000 resamples, fixed seed | How big is the gap, on the same questions? |
+| McNemar exact p | Only the questions the two models disagree on | Could the gap be chance? |
+| Cost per correct answer | The run's cost / correct answers | What does the accuracy cost? |
+
+"Not shown to be real" doesn't mean the models are equal. On an easy benchmark, 50 questions may leave only a few the models disagree on, and at least 6 (all in one direction) are needed to reach p < 0.05.
+
+## How it's organized
+
+| Piece | File | What it holds |
+|---|---|---|
+| Models | `configs/models.yaml` | Model names, Inspect ids, prices per million tokens |
+| Suites | `suites/*.yaml` | What to run: models, run settings, and each benchmark with its parameters |
+| Benchmarks | `modeleval/benchmarks.py` | Each supported benchmark's Inspect task, allowed parameters, and rough tokens per question |
+| Settings | `modeleval/settings.py` | Resolves the suite and overrides; rejects unknown or misspelled keys |
+| Runner | `modeleval/run.py` | Prints the settings, the dry-run estimate, runs Inspect, writes the summary |
+| Run folders | `modeleval/rundir.py` | One folder per run under `results/runs/`, never overwritten |
+| Comparison | `modeleval/compare.py` | Compares models within a run, or the same model across two runs |
+| Statistics | `modeleval/analysis/` | `stats.py`: the formulas; `records.py`: per-question scores from the logs |
+| Stand-in models | `modeleval/scripted_model.py` | `scripted/selftest` always answers 12, `scripted/other` 36; free and offline, for tests |
+
+### Settings and precedence
+
+Command line (`-p key=value`) > suite file > built-in defaults.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `limit` | all questions | Questions per benchmark |
+| `sample_seed` | 42 | Shuffles questions with this seed before taking `limit`, so every model gets the same questions |
+| `epochs` | 1 | Times each question is asked (to measure run-to-run variation) |
+| `max_connections` | 10 | Parallel API calls per model |
+| `models` | from the suite | Comma-separated names from `configs/models.yaml` |
+| `<benchmark>.<param>` | from the suite | A benchmark parameter, such as `gsm8k.fewshot=5` |
+
+A misspelled key stops the run with a suggestion: `Unknown setting 'limt'. Did you mean 'limit'?`
+
+### Setup choices that affect scores
+
+- **GSM8K is run zero-shot** (`fewshot: 0`). Inspect's GSM8K task includes 10 worked examples unless told otherwise; the suite sets it explicitly so every model gets the same setup and the report states it.
+- **Current Claude models don't accept a temperature setting**, so answers can vary between runs. `epochs` measures how much.
+- **Errors are retried, wrong answers never are.** A question that hits an API error or timeout is retried up to 2 times; a benchmark run stops if more than 10% of its questions error. Retrying wrong answers would inflate scores.
+
+### What a run folder holds
+
+```
+results/runs/2026-12-24_101503_smoke/
+  settings.json     exactly what ran: suite, models, every setting after overrides
+  logs/             Inspect's logs: every question, answer and score
+  summary.json      accuracy, questions scored, errors, tokens and cost per benchmark and model
+  comparison.json   intervals, differences and p-values (written by modeleval.compare)
+```

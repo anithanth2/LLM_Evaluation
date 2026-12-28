@@ -1,0 +1,7 @@
+inspect-ai>=0.3.298
+inspect-evals>=0.30
+anthropic
+numpy
+pyyaml
+python-dotenv
+pytest
