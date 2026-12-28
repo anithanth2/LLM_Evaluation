@@ -1,0 +1,12 @@
+# Small MMLU-Pro run: how often do the models disagree, and what does a question cost?
+# Use the answers to choose the size of the full run.
+# Run:      python -m modeleval.run suites/mmlu_pro_smoke.yaml
+name: mmlu_pro_smoke
+description: 50 MMLU-Pro questions, to size the full run
+models: [haiku, sonnet]
+defaults:
+  limit: 50
+  sample_seed: 42
+benchmarks:
+  mmlu_pro:
+    fewshot: 0

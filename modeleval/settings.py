@@ -144,7 +144,7 @@ def resolve(suite_file, overrides: list[str] | None = None, models_file: Path = 
             if key not in allowed:
                 raise SettingsError(f"{path}: benchmark '{name}' has no parameter '{key}'.{_suggest(key, allowed)}")
             merged[key] = value
-        benchmarks[name] = merged
+        benchmarks[name] = {**merged, **BENCHMARKS[name].fixed}      # recorded in settings.json like the rest
 
     model_names = list(suite.get("models") or [])
     for text in overrides:                              # the command line wins over the suite

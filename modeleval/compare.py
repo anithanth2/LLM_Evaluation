@@ -13,6 +13,7 @@ import sys
 
 from modeleval import rundir
 from modeleval.analysis import stats
+from modeleval.analysis.corrections import CORRECTIONS
 from modeleval.analysis.records import AnalysisError, ModelResult, Run, load_run
 
 ALPHA = 1 - stats.CONFIDENCE
@@ -82,6 +83,8 @@ def compare(run_a: Run, run_b: Run | None = None) -> dict:
                 a, b = run_a.results.get((bench, base)), run_a.results.get((bench, other))
                 if a and b:
                     pairs.append(compare_pair(a, b, base, other))
+                    if bench in CORRECTIONS:
+                        pairs.append(compare_pair(run_a.corrected[bench, base], run_a.corrected[bench, other], base, other))
                 else:
                     notes.append(f"{bench}: no log for {other if a else base}, so {base} and {other} weren't compared")
     else:
@@ -93,10 +96,22 @@ def compare(run_a: Run, run_b: Run | None = None) -> dict:
             bench, model = key
             changes = setup_differences(run_a, run_b, bench, model)
             pairs.append(compare_pair(run_a.results[key], run_b.results[key], f"{model} (A)", f"{model} (B)"))
+            if bench in CORRECTIONS:
+                pairs.append(compare_pair(run_a.corrected[key], run_b.corrected[key], f"{model} (A)", f"{model} (B)"))
             notes.append(f"{bench}, {model}: " + ("same setup in both runs, so any difference is run-to-run variation"
                                                   if not changes else "setup changed, " + "; ".join(changes)))
-    results = [dict(describe_result(r), run=str(run.path)) for run in runs for r in run.results.values()]
+    results = [dict(describe_result(r), run=str(run.path)) for run in runs
+               for r in [*run.results.values(), *run.corrected.values()]]
+    for run in runs:
+        for (bench, model), fixed in run.corrected.items():
+            old = run.results[bench, model].scores
+            up = sum(n > o for q in old for o, n in zip(old[q], fixed.scores[q]))
+            down = sum(n < o for q in old for o, n in zip(old[q], fixed.scores[q]))
+            where = f" (run {'AB'[runs.index(run)]})" if run_b else ""
+            notes.append(f"{fixed.benchmark}, {model}{where}: {CORRECTIONS[bench][1]}; {up} answers changed to right, {down} to wrong")
     for r in results:
+        if r["benchmark"] not in run_a.settings["benchmarks"]:
+            continue                                 # a corrected row: the same problems are noted on the standard one
         if r["status"] != "success":
             notes.append(f"{r['benchmark']}, {r['model']}: the run ended with status '{r['status']}', so it is incomplete")
         if r["errors"]:
@@ -125,13 +140,13 @@ def report(c: dict) -> str:
     lines = []
     if two_runs:
         lines += [f"A (baseline): {c['runs'][0]}", f"B:            {c['runs'][1]}", ""]
-    head = f"{'benchmark':<10} {'model':<12} {'accuracy':>8}  {'95% interval':<16} {'questions':>9} {'cost':>10} {'per correct':>12}"
+    head = f"{'benchmark':<12} {'model':<12} {'accuracy':>8}  {'95% interval':<16} {'questions':>9} {'cost':>10} {'per correct':>12}"
     lines += [head, "-" * len(head)]
     for r in c["results"]:
         name = r["model"] + (f" ({'AB'[c['runs'].index(r['run'])]})" if two_runs else "")
         acc = "-" if r["accuracy"] is None else f"{r['accuracy']:.1%}"
         ci = "-" if r["interval"] is None else f"{r['interval'][0]:.1%} to {r['interval'][1]:.1%}"
-        lines.append(f"{r['benchmark']:<10} {name:<12} {acc:>8}  {ci:<16} {r['questions']:>9} "
+        lines.append(f"{r['benchmark']:<12} {name:<12} {acc:>8}  {ci:<16} {r['questions']:>9} "
                      f"{_usd(r['cost_usd']):>10} {_usd(r['cost_per_correct_usd']):>12}")
     for p in c["comparisons"]:
         low, high = p["interval"]

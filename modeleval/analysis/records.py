@@ -5,8 +5,10 @@ run keeps the cost it really had.
 """
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from modeleval.analysis.corrections import corrected_scores
 
 
 class AnalysisError(ValueError):
@@ -42,7 +44,8 @@ class ModelResult:
 class Run:
     path: Path
     settings: dict
-    results: dict                                    # (benchmark, model) -> ModelResult
+    results: dict                                    # (benchmark, model) -> ModelResult, Inspect's own scores
+    corrected: dict = field(default_factory=dict)    # the same, rescored; only benchmarks in corrections.py
 
     @property
     def models(self) -> list[str]:
@@ -69,6 +72,17 @@ def _score(sample, where: str) -> float | None:
                         "This benchmark needs its own rule in modeleval/analysis/records.py")
 
 
+def _corrected(r: ModelResult, samples: list) -> ModelResult | None:
+    """The same answers, scored with the benchmark's correction. None if it has none."""
+    scores = corrected_scores(r.benchmark, [(s.output.completion, s.target) for s in samples])
+    if scores is None:
+        return None
+    fixed = replace(r, benchmark=f"{r.benchmark}_fixed", scores={})
+    for s, right in zip(samples, scores):
+        fixed.scores.setdefault(s.id, []).append(float(right))
+    return fixed
+
+
 def load_run(path) -> Run:
     from inspect_ai.log import read_eval_log
 
@@ -78,7 +92,7 @@ def load_run(path) -> Run:
     settings = json.loads((path / "settings.json").read_text(encoding="utf-8"))
     specs = {m["id"]: m for m in settings["models"]}
 
-    results = {}
+    results, corrected = {}, {}
     for file in sorted((path / "logs").glob("*.eval")):
         log = read_eval_log(str(file))
         spec = specs.get(log.eval.model)
@@ -89,11 +103,13 @@ def load_run(path) -> Run:
         if key in results:
             raise AnalysisError(f"{path}: more than one log for {bench} on {spec['name']}")
         r = ModelResult(bench, spec["name"], status=log.status)
+        scored = []
         for s in log.samples or []:
             value = _score(s, f"{file.name}, question {s.id}")
             if value is None:
                 r.errors += 1
                 continue
+            scored.append(s)
             r.scores.setdefault(s.id, []).append(value)
             r.questions[s.id] = s.input if isinstance(s.input, str) else str([m.text for m in s.input])
         usage = (log.stats.model_usage or {}).values() if log.stats else []
@@ -102,7 +118,10 @@ def load_run(path) -> Run:
         tokens_out = sum(u.output_tokens or 0 for u in usage)
         r.cost_usd = (tokens_in * spec["input_price"] + tokens_out * spec["output_price"]) / 1_000_000
         results[key] = r
+        fixed = _corrected(r, scored)
+        if fixed:
+            corrected[key] = fixed
     if not results:
         raise AnalysisError(f"{path}: no Inspect logs in logs/")
     order = [(b, m["name"]) for b in settings["benchmarks"] for m in settings["models"]]
-    return Run(path, settings, {k: results[k] for k in order if k in results})      # suite order, baseline first
+    return Run(path, settings, *({k: d[k] for k in order if k in d} for d in (results, corrected)))   # baseline first

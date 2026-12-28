@@ -13,6 +13,7 @@ class Benchmark:
     name: str
     task: str                              # Inspect registry name ("inspect_evals/gsm8k") or our own "module:function"
     params: dict = field(default_factory=dict)   # task parameters a suite may set -> our default
+    fixed: dict = field(default_factory=dict)    # task parameters we always set and a suite may not change
     est_input_tokens: int = 200            # rough tokens per question, only for --dry-run estimates
     est_output_tokens: int = 300
     note: str = ""
@@ -26,6 +27,17 @@ BENCHMARKS: dict[str, Benchmark] = {
         est_input_tokens=150,
         est_output_tokens=250,
         note="Grade-school maths word problems; the final number must match",
+    ),
+    "mmlu_pro": Benchmark(
+        name="mmlu_pro",
+        task="inspect_evals/mmlu_pro",
+        params={"fewshot": 0},
+        # Inspect's task shuffles with no seed by default, so runs (or models) could get different questions
+        # and couldn't be paired. We turn that off; run.py does the shuffling, with sample_seed.
+        fixed={"shuffle": False},
+        est_input_tokens=300,
+        est_output_tokens=700,
+        note="University-level multiple choice in 14 subjects, up to 10 options; the letter must match",
     ),
     "selftest": Benchmark(
         name="selftest",

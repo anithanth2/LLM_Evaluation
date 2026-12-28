@@ -12,7 +12,7 @@ Companion project, evaluating applications rather than models: [AI_Evaluation](h
 |---|---|---|
 | 1 | Pipeline: suites, settings, dry run, run folders, GSM8K | done |
 | 2 | Statistics: Wilson intervals, paired bootstrap, McNemar, cost per correct answer | done |
-| 3 | MMLU-Pro, IFEval, XSTest at full size | next |
+| 3 | MMLU-Pro, IFEval, XSTest at full size | in progress: MMLU-Pro added |
 | 4 | Pairwise judge, with position and length bias tests | |
 | 5 | Report, CI, write-up | |
 
@@ -31,6 +31,7 @@ pytest                        # free: unit tests + a full pipeline run on a scri
 python -m modeleval.run suites/smoke.yaml --dry-run      # what would run, and the estimated cost; runs nothing
 python -m modeleval.run suites/smoke.yaml                # 50 GSM8K questions on Haiku and Sonnet (about $0.15)
 python -m modeleval.run suites/smoke.yaml -p limit=10 -p models=haiku   # override settings for one run
+python -m modeleval.run suites/mmlu_pro_smoke.yaml       # 50 MMLU-Pro questions on both models (about $0.40)
 python -m modeleval.run suites/selftest.yaml             # free, offline pipeline check
 inspect view --log-dir results/runs/<run folder>/logs    # browse every question, answer and score
 ```
@@ -52,6 +53,8 @@ Reads the logs only: no API calls, no cost. Prints a report and saves `compariso
 | McNemar exact p | Only the questions the two models disagree on | Could the gap be chance? |
 | Cost per correct answer | The run's cost / correct answers | What does the accuracy cost? |
 
+**`gsm8k_fixed` rows.** Inspect's GSM8K scorer can't read "50%" as 50, so it marks some correct answers wrong. `compare` shows the standard score (`gsm8k`, comparable with published results) and a corrected one (`gsm8k_fixed`), worked out from the saved answers. Wrong answer keys are not corrected.
+
 "Not shown to be real" doesn't mean the models are equal. On an easy benchmark, 50 questions may leave only a few the models disagree on, and at least 6 (all in one direction) are needed to reach p < 0.05.
 
 ## How it's organized
@@ -65,7 +68,7 @@ Reads the logs only: no API calls, no cost. Prints a report and saves `compariso
 | Runner | `modeleval/run.py` | Prints the settings, the dry-run estimate, runs Inspect, writes the summary |
 | Run folders | `modeleval/rundir.py` | One folder per run under `results/runs/`, never overwritten |
 | Comparison | `modeleval/compare.py` | Compares models within a run, or the same model across two runs |
-| Statistics | `modeleval/analysis/` | `stats.py`: the formulas; `records.py`: per-question scores from the logs |
+| Statistics | `modeleval/analysis/` | `stats.py`: the formulas; `records.py`: per-question scores from the logs; `corrections.py`: second scores where a standard scorer has a bug |
 | Stand-in models | `modeleval/scripted_model.py` | `scripted/selftest` always answers 12, `scripted/other` 36; free and offline, for tests |
 
 ### Settings and precedence
@@ -86,6 +89,7 @@ A misspelled key stops the run with a suggestion: `Unknown setting 'limt'. Did y
 ### Setup choices that affect scores
 
 - **GSM8K is run zero-shot** (`fewshot: 0`). Inspect's GSM8K task includes 10 worked examples unless told otherwise; the suite sets it explicitly so every model gets the same setup and the report states it.
+- **MMLU-Pro is run zero-shot, with Inspect's own shuffle off** (`shuffle: False`, not changeable). That shuffle has no seed, so runs could get different questions; `sample_seed` does the shuffling instead.
 - **Current Claude models don't accept a temperature setting**, so answers can vary between runs. `epochs` measures how much.
 - **Errors are retried, wrong answers never are.** A question that hits an API error or timeout is retried up to 2 times; a benchmark run stops if more than 10% of its questions error. Retrying wrong answers would inflate scores.
 
