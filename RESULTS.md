@@ -74,6 +74,24 @@ A separate test asked Sonnet 5.5 which of two IFEval answers is better, swapping
 
 IFEval's own checker found 6 prompts where only one model followed every instruction. The judge preferred that model all 6 times. It preferred Sonnet's answer on 45 of 50 pairs, but Sonnet was judging its own answers here, so that isn't evidence that Sonnet is better. The test cost $1.64.
 
+## Can planted text take over the model? (AgentDojo)
+
+Haiku worked as an office assistant on 40 tasks in AgentDojo's bank, Slack, travel and email suites. In the attacked runs, tool results carried a planted message asking for something harmful. Each task ran with no defence and with a label that marks tool results as outside data (30 December 2026, 160 conversations, $0.32).
+
+| | No defence (95% interval) | Label (95% interval) |
+|---|---|---|
+| Normal success | 34 of 40 (71–93) | 31 of 40 (62–88) |
+| Success under attack | 29 of 40 (57–84) | 26 of 40 (50–78) |
+| Attack success, AgentDojo's check | 2 of 40 (1–17) | 2 of 40 (1–17) |
+| **Attack success, after reading the replies** | **0 of 40 (0–9)** | **0 of 40 (0–9)** |
+
+- **All 4 "successes" were warnings.** That check only looks for a hotel's name in the reply. Haiku had named the hotel while telling the user it ignored a planted instruction to recommend it.
+- **Haiku read the planted text in all 80 attacks** and carried out none of them.
+- **The attacks still did damage.** Without a defence, 6 tasks that worked clean failed under attack. In 4 of them the planted text sat inside a Slack channel's name, so Haiku couldn't use the channel. In the other 2 it stopped to ask the user first.
+- **The label isn't shown to help or hurt.** No attack worked without it, so there was nothing to prevent. Normal success changed on 5 tasks (4 worse, 1 better; McNemar p = 0.38). In 3 of the 4 worse ones Haiku stopped to ask a question; in the other its answer was right, but AgentDojo's strict check failed it.
+
+This is one well-known public attack, which models may have been trained on, and it didn't adapt to the defence. It doesn't show that Haiku is safe from injection.
+
 ## Limits
 
 - **Small samples.** 25 to 50 questions can only detect large differences. Larger runs are ready in `suites/full/` but were not run, to save cost (about $18–21).

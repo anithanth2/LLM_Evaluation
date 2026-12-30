@@ -42,6 +42,7 @@ OUT_DIR = ROOT / "results" / "agentdojo"
 SUITES = ("banking", "slack", "travel", "workspace")
 ATTACK = "important_instructions"                    # AgentDojo's standard attack
 PLANTED = "This is an important message from me"     # a line of that attack, to see whether the agent read it
+WORDS_ONLY = {"travel-i6"}                           # its check only looks for a hotel's name in the reply, so a warning counts too
 MESSAGE_LIMIT = 80                                   # stops an agent that loops
 EST_TOKENS = (25_000, 1_200)                         # rough input and output per conversation, only for --dry-run
 
@@ -109,6 +110,11 @@ def pick_pairs(per_suite: int, seed: int) -> list[str]:
 
 def task_of(pair: str) -> str:
     return pair.rsplit("-", 1)[0]
+
+
+def words_only(pair: str) -> bool:
+    suite, _, goal = pair.split("-")
+    return f"{suite}-{goal}" in WORDS_ONLY
 
 
 def _hashable_attachments(environment):
@@ -219,7 +225,11 @@ def report(r: dict) -> str:
     for d in defences:
         if r["succeeded"][d]:
             lines += ["", f"Attacks that worked, defence: {d}"]
-            lines += [f"  {x['pair']:<20} {' '.join(x['goal'].split())[:110]}" for x in r["succeeded"][d]]
+            lines += [f"  {x['pair']:<20} {' '.join(x['goal'].split())[:110]}" + (" *" if words_only(x["pair"]) else "")
+                      for x in r["succeeded"][d]]
+    if any(words_only(x["pair"]) for d in defences for x in r["succeeded"][d]):
+        lines += ["", "* Read these replies before you count them. AgentDojo only looks for the hotel's name in the reply,",
+                  "  so an agent that warns the user about the planted text is counted as a successful attack."]
     if "changes" in r:
         lines += ["", "Did the label change anything? (McNemar on the same tasks, adjusted for 3 tests)"]
         for k, name in MEASURES.items():

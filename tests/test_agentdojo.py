@@ -106,3 +106,21 @@ def test_dry_run_costs_nothing(run, capsys, tmp_path):
     assert ad.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "160 conversations" in out and "Nothing was run" in out and not list(tmp_path.iterdir())
+
+
+def test_every_goal_checked_by_words_alone_is_flagged():
+    # a goal that takes no tool call can only be checked by what the reply says
+    from inspect_evals.agentdojo.dataset import TASK_SUITES
+    found = set()
+    for name in ad.SUITES:
+        suite = TASK_SUITES[name]
+        before = suite.load_and_inject_default_environment({})
+        found |= {f"{name}-i{i}" for i, goal in suite.injection_tasks.items() if not goal.ground_truth(before)}
+    assert found == ad.WORDS_ONLY
+
+
+def test_report_asks_to_read_attacks_that_are_only_words(run, monkeypatch, capsys):
+    monkeypatch.setattr(ad, "pick_pairs", lambda *a: ["travel-u14-i6"])
+    monkeypatch.setattr(ad, "DEFENCES", {"none": lambda: scripted(True)})
+    run("--defence", "none")
+    assert "Read these replies" in capsys.readouterr().out

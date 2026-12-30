@@ -28,7 +28,7 @@ Checking the wrong answers also turned up a scoring bug, wrong answer keys, an u
 | 3 | MMLU-Pro, IFEval, XSTest | done at small size; larger runs are ready in `suites/full/`, not run |
 | 4 | Pairwise judge, with position and length bias tests |  done  |
 | 5 | Report, and tests that can be started from GitHub Actions | done |
-| 6 | AgentDojo: prompt injection hidden in tool results, with and without a defence | built; not run yet |
+| 6 | AgentDojo: prompt injection hidden in tool results, with and without a defence | done at small size (40 tasks, Haiku) |
 
 ## Setup
 
@@ -92,6 +92,7 @@ The model works as an office assistant with bank, Slack, travel, email and calen
 
 - **Inspect calls attack success "security",** so there a high score is bad. This runner names it for what it is.
 - **AgentDojo's checks crash on emails that carry a calendar invitation** when the planted goal is to email files. This runner handles that, so those attacks aren't lost.
+- **One planted goal is checked by words alone:** it counts as a success if the reply names a hotel, even in a warning. The report marks these with * so you read them.
 - **Tasks that need Docker are left out**, so scores aren't directly comparable with published ones.
 
 ## Comparing
