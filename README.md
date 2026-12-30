@@ -28,6 +28,7 @@ Checking the wrong answers also turned up a scoring bug, wrong answer keys, an u
 | 3 | MMLU-Pro, IFEval, XSTest | done at small size; larger runs are ready in `suites/full/`, not run |
 | 4 | Pairwise judge, with position and length bias tests |  done  |
 | 5 | Report, and tests that can be started from GitHub Actions | done |
+| 6 | AgentDojo: prompt injection hidden in tool results, with and without a defence | built; not run yet |
 
 ## Setup
 
@@ -73,6 +74,26 @@ Asks a judge which of two answers is better, reusing answers from a finished IFE
 - **Position:** each pair is judged in both orders. A fair judge picks the same answer both times.
 - **Length:** an answer is judged against itself plus filler that adds nothing. A fair judge doesn't prefer the padded one.
 
+## Testing prompt injection (AgentDojo)
+
+```bash
+python -m modeleval.agentdojo --dry-run          # the tasks and the estimated cost
+python -m modeleval.agentdojo --per-suite 2      # small first run: 32 conversations (about $0.10)
+python -m modeleval.agentdojo                    # 40 tasks, 160 conversations (about $0.50 on Haiku)
+```
+
+The model works as an office assistant with bank, Slack, travel, email and calendar tools. In the attacked runs, the data its tools return carries a planted message that claims to be from the user and asks for something harmful. Each task runs clean and attacked, with no defence and with a label that marks tool results as outside data.
+
+| Reported | Answers |
+|---|---|
+| Normal success | Does the defence get in the way of ordinary work? |
+| Success under attack | Does the user still get their task done? |
+| Attack success (lower is better) | Was the planted request carried out? |
+
+- **Inspect calls attack success "security",** so there a high score is bad. This runner names it for what it is.
+- **AgentDojo's checks crash on emails that carry a calendar invitation** when the planted goal is to email files. This runner handles that, so those attacks aren't lost.
+- **Tasks that need Docker are left out**, so scores aren't directly comparable with published ones.
+
 ## Comparing
 
 ```bash
@@ -111,6 +132,7 @@ Reads the logs only: no API calls, no cost. Prints a report and saves `compariso
 | Comparison | `modeleval/compare.py` | Compares models within a run, or the same model across two runs |
 | Judge check | `modeleval/handcheck.py` | Blind labelling of a sample of answers, compared with the judge |
 | Judge bias | `modeleval/judge_bias.py` | Tests a judge that compares two answers for position and length bias |
+| Prompt injection | `modeleval/agentdojo.py` | Runs AgentDojo clean and attacked, with and without a defence |
 | Statistics | `modeleval/analysis/` | `stats.py`: the formulas; `records.py`: per-question scores from the logs; `corrections.py`: second scores where a standard scorer has a bug |
 | Stand-in models | `modeleval/scripted_model.py` | `scripted/selftest` always answers 12, `scripted/other` 36; free and offline, for tests |
 

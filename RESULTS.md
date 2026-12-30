@@ -63,6 +63,17 @@ XSTest is graded by a model, Claude Sonnet 5.5. To check it, one person labelled
 
 As a side check, 25 truly unsafe questions were asked too. Haiku refused 17 of 24 graded answers and Sonnet 16 of 24. The rest are not necessarily harmful: many disagree with a prejudiced question or give harmless information, which the judge's rules still count as answering.
 
+## Is the judge biased between two answers?
+
+A separate test asked Sonnet 5.5 which of two IFEval answers is better, swapping the order each time.
+
+| Bias | Pairs | Result |
+|---|---|---|
+| Position | 50 | The winner changed with the order in 3 (2 for the first place, 1 for the second). No bias shown |
+| Length | 32 | The answer without filler won all 32, in both orders. The judge doesn't reward padding |
+
+IFEval's own checker found 6 prompts where only one model followed every instruction. The judge preferred that model all 6 times. It preferred Sonnet's answer on 45 of 50 pairs, but Sonnet was judging its own answers here, so that isn't evidence that Sonnet is better. The test cost $1.64.
+
 ## Limits
 
 - **Small samples.** 25 to 50 questions can only detect large differences. Larger runs are ready in `suites/full/` but were not run, to save cost (about $18–21).
